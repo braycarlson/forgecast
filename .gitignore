@@ -32,6 +32,9 @@ forgecast-*.tar
 !.vscode/extensions.json
 .idea
 
+# Linting
+.tigerstyle_cache/
+
 # OS
 .DS_Store
 Thumbs.db

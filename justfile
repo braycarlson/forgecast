@@ -1,243 +1,224 @@
 set dotenv-load
+set shell := ["sh", "-c"]
+set windows-shell := ["powershell.exe", "-c"]
 
-set windows-shell := ["cmd", "/c"]
+iex := if os_family() == "windows" { "iex.bat" } else { "iex" }
 
-clear := if os() == "windows" { "cls" } else { "clear" }
-
-# List all available recipes.
-default:
-    @just --list
-
-# Install all dependencies and set up the database.
-setup:
-    {{clear}}
-    mix deps.get
-    mix ecto.create
-    mix ecto.migrate
-    cd ui && bun install
-
-# Start the backend with an interactive shell.
-server:
-    {{clear}}
-    iex -S mix
-
-# Start the UI development server.
-ui:
-    {{clear}}
-    cd ui && bun run dev
-
-# Compile the backend.
-build:
-    {{clear}}
-    mix compile
-
-# Compile the backend with warnings treated as errors.
-build-strict:
-    {{clear}}
-    mix compile --warnings-as-errors
-
-# Format all Elixir files.
-format:
-    {{clear}}
-    mix format
-
-# Check formatting without writing changes.
-format-check:
-    {{clear}}
-    mix format --check-formatted
-
-# --- Database ---
-
-# Run pending Ecto migrations.
-migrate:
-    {{clear}}
-    mix ecto.migrate
-
-# Rollback the last Ecto migration.
-rollback:
-    {{clear}}
-    mix ecto.rollback
-
-# Generate a new Ecto migration with the given name.
-migration name:
-    {{clear}}
-    mix ecto.gen.migration {{name}}
-
-# Drop, create, and migrate the database from scratch.
-db-reset:
-    {{clear}}
-    mix ecto.reset
-
-# Seed the database with fake repos (default: 1,000,000).
-seed count="1000000":
-    {{clear}}
-    mix run priv/repo/seed.exs -- {{count}}
-
-# --- Testing ---
-
-# Run the full test suite.
-test:
-    {{clear}}
-    mix test
-
-# Run the full test suite with detailed output.
-test-verbose:
-    {{clear}}
-    mix test --trace
-
-# Run tests excluding those tagged as slow.
-test-fast:
-    {{clear}}
-    mix test --exclude slow
-
-# Run a specific test file.
-test-file file:
-    {{clear}}
-    mix test {{file}}
-
-# Run a specific test file at a given line number.
-test-line file line:
-    {{clear}}
-    mix test {{file}}:{{line}}
-
-# Run only tests that failed on the last run.
-test-failed:
-    {{clear}}
-    mix test --failed
-
-# Run tests with coverage reporting.
-test-cover:
-    {{clear}}
-    mix test --cover
-
-# --- Docker ---
-
-# Start Postgres only for local development.
-db:
-    {{clear}}
-    docker compose up db
-
-# Start all services including the production UI.
-up:
-    {{clear}}
-    docker compose up --build
-
-# Stop all Docker services.
-down:
-    {{clear}}
-    docker compose down
-
-# Run Ecto migrations inside the Docker container.
-docker-migrate:
-    {{clear}}
-    docker compose exec api bin/forgecast eval "Forgecast.Release.migrate()"
-
-# Tail logs for all Docker services.
-logs:
-    {{clear}}
-    docker compose logs -f
-
-# Tail logs for a specific Docker service.
-logs-service service:
-    {{clear}}
-    docker compose logs -f {{service}}
-
-# Remove all Docker containers and volumes, then rebuild from scratch.
-docker-reset:
-    {{clear}}
-    docker compose --profile dev down -v
-    docker compose up --build
-
-# --- Frontend (Production) ---
-
-# Start the production UI container. Assumes the database and API are running.
-up-app:
-    {{clear}}
-    docker compose up --build app
-
-# Stop and remove the production UI container.
-down-app:
-    {{clear}}
-    docker compose stop app
-    docker compose rm -f app
-
-# --- Frontend (Development) ---
-
-# Start the development UI container with the dev profile.
-up-dev:
-    {{clear}}
-    docker compose --profile dev up --build app-dev
-
-# Stop and remove the development UI container.
-down-dev:
-    {{clear}}
+[doc('Stop and remove the development UI container')]
+[group('frontend')]
+app-dev-down:
     docker compose --profile dev stop app-dev
     docker compose --profile dev rm -f app-dev
 
-# Lint the frontend inside the development container.
-lint:
-    {{clear}}
-    docker compose --profile dev exec app-dev bun run lint
+[doc('Start the development UI container with the dev profile')]
+[group('frontend')]
+app-dev-up:
+    docker compose --profile dev up --build app-dev
 
-# Lint and auto-fix the frontend inside the development container.
-lint-fix:
-    {{clear}}
+[doc('Stop and remove the production UI container')]
+[group('frontend')]
+app-down:
+    docker compose stop app
+    docker compose rm -f app
+
+[doc('Start the production UI container, assuming the database and API are running')]
+[group('frontend')]
+app-up:
+    docker compose up --build app
+
+[doc('Compile the backend')]
+build:
+    mix compile
+
+[doc('Compile the backend with warnings treated as errors, and type-check the frontend inside the development container')]
+check:
+    mix compile --warnings-as-errors
+    docker compose --profile dev exec app-dev bun run type-check
+
+[doc('Run the continuous integration pipeline')]
+ci:
+    mix format --check-formatted
+    docker compose --profile dev exec app-dev bun run lint
+    mix compile --warnings-as-errors
+    docker compose --profile dev exec app-dev bun run type-check
+    mix test
+
+[doc('Start Postgres only for local development')]
+[group('docker')]
+db:
+    docker compose up db
+
+[doc('Run Ecto migrations inside the Docker container')]
+[group('docker')]
+docker-migrate:
+    docker compose exec api bin/forgecast eval "Forgecast.Release.migrate()"
+
+[doc('Remove all Docker containers and volumes, then rebuild from scratch')]
+[group('docker')]
+docker-reset:
+    docker compose --profile dev down -v
+    docker compose up --build
+
+[doc('Stop all Docker services')]
+[group('docker')]
+down:
+    docker compose down
+
+[doc('Lint and auto-fix the frontend inside the development container')]
+fix:
     docker compose --profile dev exec app-dev bun run lint:fix
 
-# Run type checking and linting for the frontend inside the development container.
-check:
-    {{clear}}
-    docker compose --profile dev exec app-dev bun run type-check
-    docker compose --profile dev exec app-dev bun run lint
-
-# --- Fly.io ---
-
-# Full first-time setup: app + db + volume + secrets + deploy.
-fly-setup:
-    {{clear}}
-    bash deploy.sh setup
-
-# Deploy to Fly.io.
-fly-deploy:
-    {{clear}}
-    bash deploy.sh deploy
-
-# Create and attach the Fly Postgres + TimescaleDB database.
-fly-db:
-    {{clear}}
-    bash deploy.sh db
-
-# Destroy and recreate the Fly Postgres database.
-fly-db-reset:
-    {{clear}}
-    bash deploy.sh db-reset
-
-# Generate deploy token for GitHub Actions auto-deploy.
+[doc('Generate deploy token for GitHub Actions auto-deploy')]
+[group('fly')]
 fly-ci:
-    {{clear}}
     bash deploy.sh ci
 
-# Set Fly.io secrets from .env.
-fly-secrets:
-    {{clear}}
-    bash deploy.sh secrets
-
-# Run migrations on the deployed app.
-fly-migrate:
-    {{clear}}
-    bash deploy.sh migrate
-
-# Show Fly.io app, db, and volume status.
-fly-status:
-    {{clear}}
-    bash deploy.sh status
-
-# Open a remote IEx console on the deployed app.
+[doc('Open a remote IEx console on the deployed app')]
+[group('fly')]
 fly-console:
-    {{clear}}
     bash deploy.sh console
 
-# Destroy the Fly.io app and database.
+[doc('Create and attach the Fly Postgres + TimescaleDB database')]
+[group('fly')]
+fly-db:
+    bash deploy.sh db
+
+[doc('Destroy and recreate the Fly Postgres database')]
+[group('fly')]
+fly-db-reset:
+    bash deploy.sh db-reset
+
+[doc('Deploy to Fly.io')]
+[group('fly')]
+fly-deploy:
+    bash deploy.sh deploy
+
+[doc('Destroy the Fly.io app and database')]
+[group('fly')]
 fly-destroy:
-    {{clear}}
     bash deploy.sh destroy
+
+[doc('Run migrations on the deployed app')]
+[group('fly')]
+fly-migrate:
+    bash deploy.sh migrate
+
+[doc('Set Fly.io secrets from .env')]
+[group('fly')]
+fly-secrets:
+    bash deploy.sh secrets
+
+[doc('Full first-time setup: app + db + volume + secrets + deploy')]
+[group('fly')]
+fly-setup:
+    bash deploy.sh setup
+
+[doc('Show Fly.io app, db, and volume status')]
+[group('fly')]
+fly-status:
+    bash deploy.sh status
+
+[doc('Format all Elixir files')]
+fmt:
+    mix format
+
+[doc('Lint the frontend with tigerstyle-lsp and with eslint inside the development container, and check the Elixir format')]
+lint:
+    tigerstyle-lsp check ui/src --format concise
+    docker compose --profile dev exec app-dev bun run lint
+    mix format --check-formatted
+
+[default]
+[doc('List every recipe')]
+list:
+    @just --list
+
+[doc('Tail logs for all Docker services')]
+[group('docker')]
+logs:
+    docker compose logs -f
+
+[doc('Tail logs for a specific Docker service: just logs-service <service>')]
+[group('docker')]
+logs-service service:
+    docker compose logs -f {{ service }}
+
+[doc('Run pending Ecto migrations')]
+[group('database')]
+migrate:
+    mix ecto.migrate
+
+[doc('Generate a new Ecto migration: just migration <name>')]
+[group('database')]
+migration name:
+    mix ecto.gen.migration {{ name }}
+
+[doc('Drop, create, and migrate the database from scratch')]
+[group('database')]
+reset:
+    mix ecto.reset
+
+[doc('Rollback the last Ecto migration')]
+[group('database')]
+rollback:
+    mix ecto.rollback
+
+[doc('Start the backend with an interactive shell')]
+run:
+    {{ iex }} -S mix
+
+[doc('Seed the database with fake repos: just seed [count]')]
+[group('database')]
+seed count="1000000":
+    mix run priv/repo/seed.exs -- {{ count }}
+
+[doc('Install all dependencies and set up the database')]
+setup:
+    mix deps.get
+    mix ecto.create
+    mix ecto.migrate
+    bun install --cwd ui
+
+[doc('Run the full test suite')]
+[group('test')]
+test:
+    mix test
+
+[doc('Run tests with coverage reporting')]
+[group('test')]
+test-coverage:
+    mix test --cover
+
+[doc('Run only tests that failed on the last run')]
+[group('test')]
+test-failed:
+    mix test --failed
+
+[doc('Run tests excluding those tagged as slow')]
+[group('test')]
+test-fast:
+    mix test --exclude slow
+
+[doc('Run a specific test file: just test-file <file>')]
+[group('test')]
+test-file file:
+    mix test {{ file }}
+
+[doc('Run a specific test file at a given line number: just test-line <file> <line>')]
+[group('test')]
+test-line file line:
+    mix test {{ file }}:{{ line }}
+
+[doc('Run the full test suite with detailed output')]
+[group('test')]
+test-verbose:
+    mix test --trace
+
+[doc('Start the UI development server')]
+ui-run:
+    bun run --cwd ui dev
+
+[doc('Start all services including the production UI')]
+[group('docker')]
+up:
+    docker compose up --build
